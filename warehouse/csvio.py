@@ -48,16 +48,60 @@ HEADER_ALIASES = {
     "weight": "weight",
     "netweight": "weight",
     "净重公斤": "weight",
+    # Weighing splits: the same "weight" column, labelled by what it holds.
+    "毛重": "gross",
+    "毛重千克": "gross",
+    "毛重kg": "gross",
+    "毛重量": "gross",
+    "毛重公斤": "gross",
+    "进场毛重": "gross",
+    "进场毛重千克": "gross",
+    "gross": "gross",
+    "grossweight": "gross",
+    "皮重": "tare",
+    "皮重千克": "tare",
+    "皮重kg": "tare",
+    "皮重量": "tare",
+    "皮重公斤": "tare",
+    "出场皮重": "tare",
+    "出场皮重千克": "tare",
+    "tare": "tare",
+    "tareweight": "tare",
     "修订号": "revision",
     "版本号": "revision",
     "版本": "revision",
     "修订": "revision",
+    "复称号": "revision",
+    "复称编号": "revision",
+    "复称次号": "revision",
+    "复称序号": "revision",
     "revision": "revision",
     "rev": "revision",
     "version": "revision",
 }
 
 REQUIRED = ("ticket_no", "collection_month", "street", "weight", "revision")
+REQUIRED_GROSS = ("ticket_no", "collection_month", "street", "gross", "revision")
+REQUIRED_TARE = ("ticket_no", "collection_month", "tare", "revision")
+
+FIELD_LABELS = {
+    "ticket_no": "单号",
+    "collection_month": "清运月",
+    "street": "街道",
+    "weight": "净重（千克）",
+    "gross": "毛重（千克）",
+    "tare": "皮重（千克）",
+    "revision": "复称号",
+}
+
+
+class HeaderError(ValidationError):
+    """Table-head problem that names the column layout the batch needs."""
+
+    def __init__(self, message: str, label: str, required: tuple[str, ...]):
+        super().__init__(message)
+        self.label = label
+        self.columns = [FIELD_LABELS[name] for name in required]
 
 
 def _normalise_header(value: str) -> str:
@@ -117,8 +161,19 @@ def _clean_ticket(value: str) -> str:
     return text
 
 
-def parse_upload(data: bytes, filename: str = "upload.csv") -> list[dict]:
-    """Parse and validate every row; never returns a partially valid batch."""
+def parse_upload(
+    data: bytes,
+    filename: str = "upload.csv",
+    kind: str = "net",
+    required: tuple[str, ...] = REQUIRED,
+    label: str = "净重表",
+) -> list[dict]:
+    """Parse and validate every row; never returns a partially valid batch.
+
+    ``kind`` named the weighing table the web form accepted: ``net`` (legacy
+    net-weight table), ``gross`` or ``tare``.  A gross table also carries the
+    street; a tare table identifies its rows by ticket and 复称号 only.
+    """
 
     text = _decode(data)
     stream = io.StringIO(text, newline="")
@@ -139,18 +194,20 @@ def parse_upload(data: bytes, filename: str = "upload.csv") -> list[dict]:
                 field = HEADER_ALIASES.get(key)
                 if field and field not in columns:
                     columns[field] = index
-            missing = [name for name in REQUIRED if name not in columns]
+            # A weight column may be labelled "重量" instead of its exact
+            # gross/tare name; the acceptance form decides what it holds.
+            target = {"net": "weight", "gross": "gross", "tare": "tare"}[kind]
+            if target not in columns and "weight" in columns:
+                columns[target] = columns.pop("weight")
+            missing = [name for name in required if name not in columns]
             if missing:
-                labels = {
-                    "ticket_no": "单号",
-                    "collection_month": "清运月",
-                    "street": "街道",
-                    "weight": "净重（千克）",
-                    "revision": "修订号",
-                }
-                raise ValidationError(
-                    "CSV 表头缺少列：" + "、".join(labels[name] for name in missing)
-                    + "。需要的表头为：单号、清运月、街道、净重（千克）、修订号"
+                wanted = "、".join(FIELD_LABELS[name] for name in required)
+                raise HeaderError(
+                    f"{label}的表头缺少列："
+                    + "、".join(FIELD_LABELS[name] for name in missing)
+                    + f"。需要的表头为：{wanted}",
+                    label,
+                    required,
                 )
             continue
 
@@ -169,9 +226,14 @@ def parse_upload(data: bytes, filename: str = "upload.csv") -> list[dict]:
         try:
             ticket_no = _clean_ticket(cell("ticket_no"))
             collection_month = parse_month(cell("collection_month"))
-            street = _clean_street(cell("street"))
-            grams = parse_grams(cell("weight"))
+            street = _clean_street(cell("street")) if "street" in columns else ""
             revision = parse_revision(cell("revision"))
+            if kind == "gross":
+                grams = parse_grams(cell("gross"), "毛重")
+            elif kind == "tare":
+                grams = parse_grams(cell("tare"), "皮重")
+            else:
+                grams = parse_grams(cell("weight"), "净重")
         except InputError as exc:
             errors.append({"line": line, "message": str(exc)})
             continue

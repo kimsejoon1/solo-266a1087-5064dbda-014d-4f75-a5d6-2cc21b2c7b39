@@ -23,14 +23,37 @@ CREATE TABLE IF NOT EXISTS state (
     updated_at          TEXT NOT NULL
 );
 
+-- One row per ticket.  ``mode`` is fixed by the first accepted upload:
+-- ``net`` keeps the booked values directly on this row, ``gross_tare`` keeps
+-- them (and the revision cursor) on the current ``weighings`` row.
 CREATE TABLE IF NOT EXISTS tickets (
     ticket_no        TEXT PRIMARY KEY,
     collection_month TEXT NOT NULL,
-    current_revision INTEGER NOT NULL CHECK (current_revision >= 1),
-    street           TEXT NOT NULL,
-    weight_grams     INTEGER NOT NULL CHECK (weight_grams >= 0),
+    mode             TEXT NOT NULL DEFAULT 'net'
+                     CHECK (mode IN ('net', 'gross_tare')),
+    current_revision INTEGER NOT NULL DEFAULT 1,
+    street           TEXT NOT NULL DEFAULT '',
+    weight_grams     INTEGER NOT NULL DEFAULT 0
+                     CHECK (weight_grams >= 0),
     created_at       TEXT NOT NULL,
     updated_at       TEXT NOT NULL
+);
+
+-- Every accepted gross / tare delivery.  ``booked_net_grams`` is the net of
+-- the version that currently sits on the bottom table for this ticket, so
+-- the next qualified version knows exactly what to reverse.
+CREATE TABLE IF NOT EXISTS weighings (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticket_no        TEXT NOT NULL REFERENCES tickets(ticket_no),
+    revision         INTEGER NOT NULL CHECK (revision >= 1),
+    collection_month TEXT NOT NULL,
+    street           TEXT NOT NULL DEFAULT '',
+    gross_grams      INTEGER CHECK (gross_grams IS NULL OR gross_grams >= 0),
+    tare_grams       INTEGER CHECK (tare_grams IS NULL OR tare_grams >= 0),
+    booked_net_grams INTEGER,
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL,
+    UNIQUE (ticket_no, revision)
 );
 
 CREATE TABLE IF NOT EXISTS batches (
@@ -38,10 +61,13 @@ CREATE TABLE IF NOT EXISTS batches (
     filename       TEXT NOT NULL,
     pending_month  TEXT NOT NULL,
     uploaded_at    TEXT NOT NULL,
+    kind           TEXT NOT NULL DEFAULT 'net'
+                   CHECK (kind IN ('net', 'gross', 'tare')),
     row_count      INTEGER NOT NULL,
     new_count      INTEGER NOT NULL,
     corrected_count INTEGER NOT NULL,
     noop_count     INTEGER NOT NULL,
+    waiting_count  INTEGER NOT NULL DEFAULT 0,
     digest         TEXT NOT NULL
 );
 
@@ -89,7 +115,42 @@ def connect(db_path: str) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA busy_timeout = 30000")
+    _migrate_columns(conn)
     return conn
+
+
+# Columns added after the first release.  ``CREATE TABLE IF NOT EXISTS``
+# leaves an existing table untouched, so older databases are widened here.
+_ADDED_COLUMNS = {
+    "tickets": [
+        ("mode", "TEXT NOT NULL DEFAULT 'net'"),
+        ("street", "TEXT NOT NULL DEFAULT ''"),
+    ],
+    "batches": [
+        ("kind", "TEXT NOT NULL DEFAULT 'net'"),
+        ("waiting_count", "INTEGER NOT NULL DEFAULT 0"),
+    ],
+}
+
+
+def _migrate_columns(conn: sqlite3.Connection) -> None:
+    for table, columns in _ADDED_COLUMNS.items():
+        try:
+            present = {
+                row["name"] for row in conn.execute(f"PRAGMA table_info({table})")
+            }
+        except sqlite3.Error:
+            continue
+        if not present:
+            continue
+        for name, definition in columns:
+            if name not in present:
+                try:
+                    conn.execute(
+                        f"ALTER TABLE {table} ADD COLUMN {name} {definition}"
+                    )
+                except sqlite3.Error:
+                    pass
 
 
 def ensure_schema(db_path: str) -> None:

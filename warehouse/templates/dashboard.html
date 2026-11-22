@@ -68,6 +68,21 @@
   <aside class="panel">
     <h2>分批上传</h2>
     <form id="upload-form" class="upload" enctype="multipart/form-data">
+      <div class="kind-tabs" role="tablist" aria-label="上传类型">
+        <label class="kind-tab">
+          <input type="radio" name="kind" value="gross" checked>
+          <span>毛重表</span>
+        </label>
+        <label class="kind-tab">
+          <input type="radio" name="kind" value="tare">
+          <span>皮重表</span>
+        </label>
+        <label class="kind-tab">
+          <input type="radio" name="kind" value="net">
+          <span>原净重表</span>
+        </label>
+      </div>
+
       <label class="field">
         <span>这批单据属于</span>
         <select name="target_month">
@@ -81,15 +96,29 @@
       <label class="field">
         <span>CSV 文件</span>
         <input type="file" name="file" accept=".csv,text/csv" required>
-        <small>列：单号、清运月、街道、净重（千克）、修订号。<a href="{{ url_for('template') }}">下载模板</a></small>
+        <small id="upload-hint">
+          毛重表：单号、清运月、街道、毛重（千克）、复称号。
+          皮重表：单号、清运月、皮重（千克）、复称号。
+          <a href="{{ url_for('template', kind='gross') }}">毛重模板</a> ·
+          <a href="{{ url_for('template', kind='tare') }}">皮重模板</a> ·
+          <a href="{{ url_for('template', kind='net') }}">原净重模板</a>
+        </small>
       </label>
       <div class="upload-target">
         实际入账月份：<b>{{ current_month }}</b>
-        <small>上传与封存并发时，以事务生效先后归月。</small>
+        <small>毛重与皮重按单号 + 复称号配对；配齐后取毛重 − 皮重入账，等待期间照常封存。</small>
       </div>
       <button class="btn primary" type="submit">上传并校验整批</button>
     </form>
     <div id="upload-result" class="result" hidden></div>
+
+    <h2 class="spaced">单号查询</h2>
+    <form class="lookup" method="get" action="{{ url_for('tickets') }}">
+      <input type="search" name="q" placeholder="输入单号或片段" aria-label="单号"
+             value="{{ request.args.get('q', '') }}">
+      <button class="btn" type="submit">查询</button>
+    </form>
+    <p class="empty small">查看每次复称缺哪张单、毛重是否低于皮重，以及当前入账版。</p>
 
     <h2 class="spaced">已封月份</h2>
     {% if state.sealed_months %}
@@ -115,9 +144,10 @@
     {% for batch in state.batches %}
     <li>
       <span class="batch-id">#{{ batch.id }}</span>
+      <span class="kind-tag">{{ {'net': '净重', 'gross': '毛重', 'tare': '皮重'}.get(batch.kind, batch.kind) }}</span>
       <span class="batch-file" title="{{ batch.filename }}">{{ batch.filename }}</span>
       <span class="muted">归入 {{ batch.target_month }}</span>
-      <span>{{ batch.row_count }} 行 · 新 {{ batch.new_count }} · 更正 {{ batch.corrected_count }} · 沿用 {{ batch.noop_count }}</span>
+      <span>{{ batch.row_count }} 行 · 新 {{ batch.new_count }} · 更正 {{ batch.corrected_count }} · 沿用 {{ batch.noop_count }}{% if batch.waiting_count %} · 待配对 {{ batch.waiting_count }}{% endif %}</span>
       <span class="muted">{{ batch.uploaded_at|time }}</span>
     </li>
     {% endfor %}

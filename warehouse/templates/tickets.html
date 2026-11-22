@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}单号查询 · 环卫入仓台账{% endblock %}
+{% block content %}
+<section class="panel">
+  <div class="panel-head">
+    <div>
+      <h1>单号查询</h1>
+      <p class="sub">按单号查看每次复称的配对、缺失与当前入账版。</p>
+    </div>
+  </div>
+  <form class="lookup wide" method="get" action="{{ url_for('tickets') }}">
+    <input type="search" name="q" placeholder="输入单号或片段，例如 WB-2026-0001"
+           aria-label="单号" value="{{ result.query }}" autofocus>
+    <button class="btn primary" type="submit">查询</button>
+  </form>
+</section>
+
+{% if result.query %}
+  {% if result.tickets %}
+    {% for ticket in result.tickets %}
+    <section class="panel ticket">
+      <div class="panel-head">
+        <div>
+          <h2>{{ ticket.ticket_no }}</h2>
+          <p class="sub">
+            清运月 {{ ticket.collection_month }} · {{ ticket.mode_label }}
+            {% if ticket.current_revision %}
+              · 当前入账版 复称号 {{ ticket.current_revision }}
+              {% if ticket.street %}· {{ ticket.street }}{% endif %}
+              · 净重 {{ ticket.net_grams|kg }} kg
+            {% else %}
+              · 尚无入账版（等待配对）
+            {% endif %}
+          </p>
+        </div>
+        <div class="panel-actions">
+          {% if ticket.has_waiting %}
+            <span class="tag warn">有待配对或缺项</span>
+          {% endif %}
+          {% if ticket.current_revision %}
+            <span class="tag ok">已入账 复称号 {{ ticket.current_revision }}</span>
+          {% else %}
+            <span class="tag muted">未入账</span>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if ticket.versions %}
+      <div class="table-wrap">
+        <table class="ledger compact">
+          <thead>
+            <tr>
+              <th scope="col">复称号</th>
+              <th scope="col" class="num">毛重<span>kg</span></th>
+              <th scope="col" class="num">皮重<span>kg</span></th>
+              <th scope="col" class="num">净重<span>kg</span></th>
+              <th scope="col">状态</th>
+              <th scope="col">街道</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for version in ticket.versions %}
+            <tr class="{{ 'booked-row' if version.booked else '' }}">
+              <th scope="row">{{ version.revision }}</th>
+              <td class="num">{{ version.gross_grams|kg if version.gross_grams is not none else "—" }}</td>
+              <td class="num">{{ version.tare_grams|kg if version.tare_grams is not none else "—" }}</td>
+              <td class="num">{{ version.net_grams|kg if version.net_grams is not none else "—" }}</td>
+              <td>
+                {% if version.status == "booked" %}
+                  <span class="tag ok">当前入账</span>
+                {% elif version.status == "paired" %}
+                  <span class="tag">已配齐，未超过入账版</span>
+                {% elif version.status == "missing_gross" %}
+                  <span class="tag bad">缺毛重单</span>
+                {% elif version.status == "missing_tare" %}
+                  <span class="tag bad">缺皮重单</span>
+                {% elif version.status == "gross_below_tare" %}
+                  <span class="tag bad">毛重低于皮重</span>
+                {% endif %}
+              </td>
+              <td>{{ version.street or "—" }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        <p class="empty small">此单号按净重表入账，没有复称配对记录。</p>
+      {% endif %}
+    </section>
+    {% endfor %}
+    {% if result.truncated %}
+    <p class="empty small">仅显示前 {{ result.tickets|length }} 个匹配单号，请输入更精确的单号。</p>
+    {% endif %}
+  {% else %}
+    <section class="panel">
+      <p class="empty">没有找到单号 “{{ result.query }}”。</p>
+    </section>
+  {% endif %}
+{% endif %}
+{% endblock %}

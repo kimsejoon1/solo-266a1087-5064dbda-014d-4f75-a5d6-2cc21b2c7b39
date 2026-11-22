@@ -20,10 +20,10 @@ from flask import (
 )
 
 from . import service
+from .csvio import HeaderError
 from .errors import LedgerError, NotFoundError, ValidationError
 from .storage import ensure_schema, resolve_db_path
 from .utils import InputError, display_time, format_kg, parse_month
-
 
 def create_app(test_config: dict | None = None) -> Flask:
     app = Flask(__name__)
@@ -122,13 +122,33 @@ def create_app(test_config: dict | None = None) -> Flask:
         upload_file = request.files.get("file")
         if upload_file is None or not upload_file.filename:
             raise ValidationError("请选择要上传的 CSV 文件")
+        kind = request.form.get("kind") or "net"
+        if kind not in service.KINDS:
+            raise ValidationError("上传类型无效，应为 net、gross 或 tare")
         result = service.upload_batch(
             db_path,
             upload_file.filename,
             upload_file.read(),
             target_month=request.form.get("target_month") or None,
+            kind=kind,
         )
         return jsonify({"ok": True, **result})
+
+    @app.get("/tickets")
+    def tickets():
+        query = request.args.get("q") or request.args.get("ticket_no") or ""
+        state = service.state_view(db_path)
+        result = (
+            service.lookup_tickets(db_path, query)
+            if state["initialized"]
+            else {"query": query, "tickets": [], "truncated": False}
+        )
+        return render_template(
+            "tickets.html",
+            state=state,
+            current_month=state["current_pending_month"],
+            result=result,
+        )
 
     @app.post("/seal")
     def seal():
@@ -170,16 +190,35 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @app.get("/template.csv")
     def template():
-        data = (
-            "单号,清运月,街道,净重（千克）,修订号\n"
-            "WB-2026-0001,2026-10,城东街道,1280.5,1\n"
-            "WB-2026-0002,2026-09,城南街道,980,2\n"
-        ).encode("utf-8-sig")
+        kind = request.args.get("kind") or "net"
+        if kind == "gross":
+            data = (
+                "单号,清运月,街道,毛重（千克）,复称号\n"
+                "WB-2026-0001,2026-10,城东街道,1580.5,1\n"
+                "WB-2026-0002,2026-09,城南街道,1200.25,2\n"
+            ).encode("utf-8-sig")
+            name = "毛重模板.csv"
+        elif kind == "tare":
+            data = (
+                "单号,清运月,皮重（千克）,复称号\n"
+                "WB-2026-0001,2026-10,300.5,1\n"
+                "WB-2026-0002,2026-09,220,2\n"
+            ).encode("utf-8-sig")
+            name = "皮重模板.csv"
+        elif kind == "net":
+            data = (
+                "单号,清运月,街道,净重（千克）,修订号\n"
+                "WB-2026-0001,2026-10,城东街道,1280.5,1\n"
+                "WB-2026-0002,2026-09,城南街道,980,2\n"
+            ).encode("utf-8-sig")
+            name = "入仓模板.csv"
+        else:
+            raise ValidationError("模板类型无效，应为 gross、tare 或 net")
         return send_file(
             io.BytesIO(data),
             mimetype="text/csv; charset=utf-8",
             as_attachment=True,
-            download_name="入仓模板.csv",
+            download_name=name,
         )
 
     @app.get("/api/state")
@@ -194,7 +233,7 @@ def create_app(test_config: dict | None = None) -> Flask:
 
 
 def _error_payload(exc: LedgerError) -> dict:
-    return {
+    payload = {
         "ok": False,
         "error": exc.message,
         "code": exc.code,
@@ -202,6 +241,10 @@ def _error_payload(exc: LedgerError) -> dict:
         "detail_count": len(exc.details),
         "details_truncated": len(exc.details) > 100,
     }
+    if isinstance(exc, HeaderError):
+        payload["label"] = exc.label
+        payload["columns"] = exc.columns
+    return payload
 
 
 def _error_page(db_path: str, message: str, details, status: int):

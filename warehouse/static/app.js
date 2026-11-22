@@ -15,22 +15,41 @@
     return node;
   }
 
+  var HINTS = {
+    gross: "毛重表：单号、清运月、街道、毛重（千克）、复称号。",
+    tare: "皮重表：单号、清运月、皮重（千克）、复称号。",
+    net: "原净重表：单号、清运月、街道、净重（千克）、修订号（首次受理为准）。"
+  };
+
   function renderResult(box, data) {
     box.hidden = false;
     box.textContent = "";
     box.className = "result " + (data.ok ? "ok" : "bad");
 
     if (data.ok) {
-      box.appendChild(el("h3", null, "整批入账成功，归入 " + data.target_month));
+      var kindNames = { net: "净重表", gross: "毛重表", tare: "皮重表" };
+      box.appendChild(
+        el(
+          "h3",
+          null,
+          (kindNames[data.kind] || "批次") + "入账成功，归入 " + data.target_month
+        )
+      );
       var s = data.summary || {};
       box.appendChild(
         el(
           "p",
           null,
-          "共 " + s.rows + " 行：新增 " + s.new + "，更正 " + s.corrected +
-            "，沿用当前值 " + s.noop + "。"
+          "共 " + s.rows + " 行：新入账 " + s.new + "，更正 " + s.corrected +
+            "，沿用当前值 " + s.noop +
+            (s.waiting ? "，待配对 " + s.waiting : "") + "。"
         )
       );
+      if (s.waiting) {
+        box.appendChild(
+          el("p", "muted", "待配对的称重已保存，配齐后自动入账；不影响正常封存。")
+        );
+      }
       var p = el("p", "muted", "底表已刷新。");
       box.appendChild(p);
       window.setTimeout(function () {
@@ -41,6 +60,12 @@
     }
 
     box.appendChild(el("h3", null, data.error || "批次未通过校验"));
+    var required = data.columns || [];
+    if (required.length) {
+      box.appendChild(
+        el("p", null, "需要的表头：" + required.join("、"))
+      );
+    }
     var details = data.details || [];
     if (details.length) {
       var list = el("ul");
@@ -62,6 +87,23 @@
 
   var form = document.getElementById("upload-form");
   if (form) {
+    var hint = document.getElementById("upload-hint");
+    function selectedKind() {
+      var checked = form.querySelector('input[name="kind"]:checked');
+      return checked ? checked.value : "gross";
+    }
+    form.querySelectorAll('input[name="kind"]').forEach(function (radio) {
+      radio.addEventListener("change", function () {
+        if (!hint) return;
+        var kind = selectedKind();
+        hint.textContent = HINTS[kind] || "";
+        var link = el("a", null, "下载模板");
+        link.href = "/template.csv?kind=" + encodeURIComponent(kind);
+        hint.appendChild(document.createTextNode(" "));
+        hint.appendChild(link);
+      });
+    });
+
     form.addEventListener("submit", function (event) {
       event.preventDefault();
       var box = document.getElementById("upload-result");
@@ -73,6 +115,7 @@
       }
       var body = new FormData();
       body.append("file", fileInput.files[0]);
+      body.append("kind", selectedKind());
       body.append("target_month", form.target_month.value);
 
       button.disabled = true;

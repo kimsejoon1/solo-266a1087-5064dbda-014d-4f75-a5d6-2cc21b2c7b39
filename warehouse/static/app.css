@@ -137,7 +137,7 @@ body {
 .field small { color: var(--muted); font-size: 12px; }
 .field small a { color: var(--accent); }
 
-input[type="month"], input[type="file"] {
+input[type="month"], input[type="file"], input[type="search"] {
   font: inherit;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -148,11 +148,69 @@ input[type="month"], input[type="file"] {
 input[type="file"] { padding: 8px; }
 input[type="month"]:focus-visible,
 input[type="file"]:focus-visible,
+input[type="search"]:focus-visible,
 .btn:focus-visible {
   outline: 3px solid var(--accent-soft);
   outline-offset: 1px;
   border-color: var(--accent);
 }
+
+.kind-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.kind-tab { flex: 1 1 90px; }
+.kind-tab input { position: absolute; opacity: 0; pointer-events: none; }
+.kind-tab span {
+  display: block;
+  text-align: center;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  cursor: pointer;
+}
+.kind-tab input:checked + span {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.kind-tab input:focus-visible + span { outline: 3px solid var(--accent-soft); outline-offset: 1px; }
+.kind-tag {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.lookup { display: flex; gap: 8px; }
+.lookup input { flex: 1 1 auto; min-width: 0; }
+.lookup.wide { max-width: 640px; }
+
+.ticket .panel-head { margin-bottom: 8px; }
+.ticket .panel-head h2 { font-size: 18px; }
+.booked-row { background: var(--accent-soft); }
+.booked-row:hover { background: var(--accent-soft); }
+
+.tag {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #f7f4ec;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.tag.ok { background: var(--accent-soft); border-color: #bcd8c7; color: var(--accent); }
+.tag.bad { background: #fbeeec; border-color: #e6c3bd; color: var(--neg); }
+.tag.warn { background: #fbf3e3; border-color: #e8d3a8; color: #8a6218; }
+.tag.muted { opacity: .8; }
+
+.pill.link { text-decoration: none; }
+.pill.link:hover { border-color: var(--accent); color: var(--accent); }
 
 .btn {
   display: inline-flex;

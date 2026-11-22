@@ -40,7 +40,7 @@ def next_month(month: str) -> str:
     return f"{year:04d}-{mon + 1:02d}"
 
 
-def parse_grams(value: object) -> int:
+def parse_grams(value: object, label: str = "净重") -> int:
     """Parse a kilogram value into integer grams.
 
     We keep the ledger in grams so that sums are exact.  At most three
@@ -50,7 +50,7 @@ def parse_grams(value: object) -> int:
 
     raw = str(value or "").strip()
     if not raw:
-        raise InputError("净重不能为空")
+        raise InputError(f"{label}不能为空")
     text = raw.replace("，", ",").replace(" ", "")
     if text.lower().endswith("kg"):
         text = text[:-2]
@@ -60,16 +60,16 @@ def parse_grams(value: object) -> int:
     try:
         amount = Decimal(text)
     except (InvalidOperation, ValueError):
-        raise InputError(f"净重不是有效数字：{raw}") from None
+        raise InputError(f"{label}不是有效数字：{raw}") from None
     if not amount.is_finite():
-        raise InputError(f"净重不是有效数字：{raw}")
+        raise InputError(f"{label}不是有效数字：{raw}")
     if amount < 0:
-        raise InputError(f"净重不能为负数：{raw}")
+        raise InputError(f"{label}不能为负数：{raw}")
     if amount > Decimal("1000000000000"):
-        raise InputError(f"净重超出允许范围：{raw}")
+        raise InputError(f"{label}超出允许范围：{raw}")
     grams = amount * 1000
     if grams != grams.to_integral_value():
-        raise InputError(f"净重最多支持三位小数（千克）：{raw}")
+        raise InputError(f"{label}最多支持三位小数（千克）：{raw}")
     return int(grams)
 
 
